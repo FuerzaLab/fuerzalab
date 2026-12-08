@@ -461,3 +461,10 @@ Nuevo modelo (Términos, punto 8): **FuerzaLab es gratis para entrenadores y est
 ## Último ingreso real (part4w_migration.sql)
 - Antes, «Último ingreso» solo cambiaba al escribir correo y contraseña (`auth.users.last_sign_in_at`). Como la app deja la sesión iniciada, los que la abrían a diario quedaban con una fecha vieja.
 - Ahora la app llama a `touch_last_seen()` al abrirse y cada vez que vuelve a primer plano (como mucho cada 10 minutos desde el celular; la base de datos guarda como mucho una vez por hora) y actualiza `profiles.last_sign_in_at`. Se ve en Clientes, Equipo, Tu estudio y Usuarios del Super Admin. Las fechas se corrigen a medida que cada uno vuelve a abrir la app.
+
+## Corregir o borrar una rutina realizada (part4x_migration.sql)
+- **Aviso de series sin marcar**: al tocar «Terminar entrenamiento» (Mi rutina del alumno y Entrenar con cliente), si algún ejercicio tiene series sin ✓ aparece la lista («falta 1 de 3», «sin registrar») con **Completarlas** o **Terminar igual**. En la pantalla del esfuerzo hay «← Volver a las series».
+- **Corregir (alumno)**: en Mi rutina, una rutina completada muestra «✏️ Corregir» durante 24 h. La reabre (`reopen_workout`): vuelve a «en curso», con sus series, esfuerzo y comentario, y al terminar se guarda de nuevo (conserva la duración original). Las 24 h se cuentan desde la **primera** vez que la terminó (`workout_logs.first_completed_at`), así que reabrirla no estira el plazo. Pasado ese plazo, se lo pide al entrenador.
+- **Corregir (entrenador)**: en Entrenar con cliente, las rutinas completadas o saltadas tienen «✏️ Corregir» (sin límite de tiempo; también asistentes con permiso de escritura en registros).
+- **Borrar registro (entrenador)**: «🗑 Borrar registro» (`delete_workout_record`) borra series, esfuerzo y comentarios; la rutina queda **pendiente** otra vez (y vuelve a poder editarse en el Constructor). Récords, gráficos y métricas se recalculan solos. No se puede deshacer.
+

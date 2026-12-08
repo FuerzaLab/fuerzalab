@@ -281,9 +281,11 @@ export async function completeWorkout(params: {
   sessionRpe: number | null;
   comments: string;
   startedAt: string | null;
+  /** Si la rutina se reabrió para corregirla (part4x), se conserva la duración original. */
+  previousDurationMin?: number | null;
 }): Promise<void> {
   const now = new Date();
-  const durationMin = params.startedAt ? Math.max(1, Math.round((now.getTime() - new Date(params.startedAt).getTime()) / 60000)) : null;
+  const durationMin = params.previousDurationMin != null ? params.previousDurationMin : params.startedAt ? Math.max(1, Math.round((now.getTime() - new Date(params.startedAt).getTime()) / 60000)) : null;
   const { error } = await supabase
     .from("workout_logs")
     .update({
@@ -307,6 +309,48 @@ export async function markSessionSkipped(sessionId: string): Promise<void> {
   const log = await getOrCreateWorkoutLog(sessionId);
   const { error } = await supabase.from("workout_logs").update({ status: "skipped", completed_at: new Date().toISOString() }).eq("id", log.id);
   if (error) throw error;
+}
+
+/**
+ * Reabre una rutina terminada para completar o corregir series (part4x).
+ * Alumno: hasta 24 h después de terminarla por primera vez. Entrenador: siempre.
+ */
+export async function reopenWorkout(workoutLogId: string): Promise<void> {
+  const { error } = await supabase.rpc("reopen_workout", { p_log: workoutLogId });
+  if (error) throw error;
+}
+
+/** Reabre la rutina de una sesión (busca su registro). */
+export async function reopenSessionWorkout(sessionId: string): Promise<void> {
+  const log = await getOrCreateWorkoutLog(sessionId);
+  await reopenWorkout(log.id);
+}
+
+/**
+ * El entrenador borra el registro entero de una rutina realizada (series,
+ * esfuerzo, comentarios). La rutina vuelve a quedar pendiente y los récords
+ * se recalculan solos (part4x).
+ */
+export async function deleteSessionWorkoutRecord(sessionId: string): Promise<void> {
+  const { data, error } = await supabase.from("workout_logs").select("id").eq("session_id", sessionId).maybeSingle();
+  if (error) throw error;
+  if (!data) return;
+  const { error: delErr } = await supabase.rpc("delete_workout_record", { p_log: data.id });
+  if (delErr) throw delErr;
+}
+
+/** Cuándo se terminó cada sesión (para saber si el alumno todavía puede corregirla). */
+export async function getSessionCompletedAt(sessionIds: string[]): Promise<Record<string, string>> {
+  if (!sessionIds.length) return {};
+  const { data, error } = await supabase
+    .from("workout_logs")
+    .select("session_id, completed_at")
+    .in("session_id", sessionIds)
+    .eq("status", "completed");
+  if (error) throw error;
+  const out: Record<string, string> = {};
+  for (const row of data ?? []) if (row.completed_at) out[row.session_id] = row.completed_at;
+  return out;
 }
 
 /** Estado (pendiente/en curso/completada) de cada sesión de una semana, para mostrar en la lista. */

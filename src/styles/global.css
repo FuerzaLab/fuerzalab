@@ -102,6 +102,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn.ghost { background: transparent; color: var(--pri); border-color: var(--line); }
 .btn.ghost:hover { background: var(--pri-soft); border-color: var(--pri); }
+.btn.danger { background: var(--bad); border-color: var(--bad); }
+.btn.danger:hover { background: #b83a21; }
 .field-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .input, select.input, textarea.input {
   width: 100%; border: 1px solid var(--line); background: #fff; border-radius: 7px;
@@ -589,3 +591,9 @@ select.input:hover { border-color: var(--pri); }
 /* Constructor: arrastrar bloques (Calentamiento, Principal…) para ordenarlos */
 .panel.block-drag-over { outline: 2px dashed var(--pri); outline-offset: 3px; }
 .panel.block-dragging { opacity: .55; }
+
+/* part4x: corregir una rutina terminada / series sin marcar */
+.reopen-note { background: var(--warn-soft, #fff6e0); border-left: 4px solid var(--warn, #e0a100); border-radius: 9px; padding: 10px 12px; margin-bottom: 14px; font-size: 14px; }
+.missing-sets { list-style: none; padding: 0; margin: 10px 0 12px; display: grid; gap: 6px; }
+.missing-sets li { display: flex; justify-content: space-between; gap: 10px; background: var(--bg); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.missing-sets li span { color: var(--bad); white-space: nowrap; font-size: 13px; }

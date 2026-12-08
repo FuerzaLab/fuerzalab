@@ -32,6 +32,8 @@ import {
   upsertSetLog,
   completeWorkout,
   getSessionStatuses,
+  getSessionCompletedAt,
+  reopenWorkout,
   getTodayCompletedSessionName,
   getLastPerformance,
   type WorkoutLogRow,
@@ -73,6 +75,10 @@ export default function ClientRoutine() {
   const [weekId, setWeekId] = useState("");
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [statuses, setStatuses] = useState<Record<string, WorkoutLogRow["status"]>>({});
+  // Cuándo terminó cada rutina: durante 24 h el alumno puede reabrirla para corregirla (part4x).
+  const [completedAt, setCompletedAt] = useState<Record<string, string>>({});
+  const [reopenAsk, setReopenAsk] = useState<SessionRow | null>(null);
+  const [reopening, setReopening] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [pendingSessionId, setPendingSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -142,6 +148,7 @@ export default function ClientRoutine() {
     }
     const st = await getSessionStatuses(ss.map((s) => s.id));
     setStatuses(st);
+    getSessionCompletedAt(ss.map((s) => s.id)).then(setCompletedAt).catch(() => setCompletedAt({}));
     const status: WeekStatus = ss.length === 0 ? "empty" : ss.some((s) => (st[s.id] ?? "pending") !== "pending") ? "started" : "planned";
     setWeekStatus((prev) => ({ ...prev, [wId]: status }));
   };
@@ -301,7 +308,14 @@ export default function ClientRoutine() {
                     {status === "in_progress" ? (
                       <button className="btn" onClick={() => startSession(s.id)}>Continuar</button>
                     ) : status === "completed" ? (
-                      <button className="btn ghost" onClick={() => setPreviewSessionId(s.id)}>Completada · Ver</button>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button className="btn ghost" onClick={() => setPreviewSessionId(s.id)}>Completada · Ver</button>
+                        {completedAt[s.id] && Date.now() - new Date(completedAt[s.id]).getTime() < 24 * 3600 * 1000 && (
+                          <button className="btn ghost" title="Puedes completar o corregir tus series hasta 24 h después de terminar." onClick={() => setReopenAsk(s)}>
+                            ✏️ Corregir
+                          </button>
+                        )}
+                      </div>
                     ) : status !== "skipped" && allowed && allowed.id !== s.id ? (
                       <span className="order-lock" title="Tu entrenador armó tus rutinas en un orden: hazlas una por una.">
                         🔒 Primero: {allowed.name}
@@ -323,6 +337,37 @@ export default function ClientRoutine() {
           <p>
             Ya completaste "{blockedByDailyLimit}" hoy. Tu entrenador no habilitó más de una rutina por día en este programa — si hoy te toca otra, avísale.
           </p>
+        </Modal>
+      )}
+
+      {reopenAsk && (
+        <Modal title="Corregir esta rutina" onClose={() => setReopenAsk(null)}>
+          <p style={{ marginBottom: 18 }}>
+            "{reopenAsk.name}" vuelve a abrirse para que completes las series que te faltaron o corrijas algún dato. Cuando
+            termines, presiona otra vez <b>Terminar entrenamiento</b>. Tienes hasta 24 h desde que la terminaste.
+          </p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            <button className="btn ghost" onClick={() => setReopenAsk(null)}>Cancelar</button>
+            <button
+              className="btn"
+              disabled={reopening}
+              onClick={async () => {
+                setReopening(true);
+                try {
+                  const { data } = await supabase.from("workout_logs").select("id").eq("session_id", reopenAsk.id).maybeSingle();
+                  if (data) await reopenWorkout(data.id);
+                  const sId = reopenAsk.id;
+                  setReopenAsk(null);
+                  setActiveSessionId(sId);
+                } catch (e: any) {
+                  notify(e.message);
+                }
+                setReopening(false);
+              }}
+            >
+              {reopening ? "Abriendo…" : "Abrir y corregir"}
+            </button>
+          </div>
         </Modal>
       )}
 
@@ -357,6 +402,8 @@ export function TrainSession({ sessionId, onExit, backLabel = "Volver a mi rutin
   const [setLogs, setSetLogs] = useState<SetLogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [finishing, setFinishing] = useState(false);
+  // Series sin marcar al querer terminar: se avisa antes de guardar (part4x).
+  const [missingAsk, setMissingAsk] = useState<{ name: string; missing: number; total: number }[] | null>(null);
   const [rpe, setRpe] = useState("");
   const [comments, setComments] = useState("");
   const [celebration, setCelebration] = useState<MyRecord[] | null>(null);
@@ -430,6 +477,9 @@ export function TrainSession({ sessionId, onExit, backLabel = "Volver a mi rutin
     try {
       const l = await getOrCreateWorkoutLog(sessionId);
       setLog(l);
+      // Si se reabrió para corregirla, vuelven el esfuerzo y el comentario que ya había puesto.
+      setRpe(l.session_rpe != null ? String(l.session_rpe) : "");
+      setComments(l.comments ?? "");
       const [bl, ex, sl] = await Promise.all([listSessionBlocks(sessionId), listWorkoutExercises(sessionId), listSetLogs(l.id)]);
       setBlocks(bl);
       setExercises(ex);
@@ -501,7 +551,7 @@ export function TrainSession({ sessionId, onExit, backLabel = "Volver a mi rutin
     if (!log) return;
     setSaving(true);
     try {
-      await completeWorkout({ workoutLogId: log.id, sessionRpe: rpe ? Number(rpe) : null, comments, startedAt: log.started_at });
+      await completeWorkout({ workoutLogId: log.id, sessionRpe: rpe ? Number(rpe) : null, comments, startedAt: log.started_at, previousDurationMin: log.duration_min });
       // Resumen de la sesión (con los datos ya cargados en pantalla; por dentro las cargas están en kg).
       const done = setLogs.filter((x) => x.completed);
       const doneExercises = [...new Set(done.map((x) => x.exercise_id))];
@@ -517,7 +567,7 @@ export function TrainSession({ sessionId, onExit, backLabel = "Volver a mi rutin
       }
       if (!anyPrev) prevVolumeKg = null;
       setSummary({
-        minutes: log.started_at ? Math.max(1, Math.round((Date.now() - new Date(log.started_at).getTime()) / 60000)) : 0,
+        minutes: log.duration_min != null ? log.duration_min : log.started_at ? Math.max(1, Math.round((Date.now() - new Date(log.started_at).getTime()) / 60000)) : 0,
         sets: done.length,
         reps: done.reduce((t, x) => t + (x.reps || 0), 0),
         volumeKg,
@@ -578,16 +628,35 @@ export function TrainSession({ sessionId, onExit, backLabel = "Volver a mi rutin
 
   if (loading) return <div className="page"><Loading /></div>;
 
+  // Qué series quedaron sin marcar como hechas (por ejercicio).
+  const missingSets = () =>
+    exercises
+      .filter((ex) => blocks.some((b) => b.id === ex.block_id))
+      .map((ex) => {
+        const total = isCardioExercise(ex) ? 1 : ex.sets ?? 3;
+        const done = new Set(setLogs.filter((l) => l.workout_exercise_id === ex.id && l.completed).map((l) => l.set_number)).size;
+        return { name: ex.exercise_name, missing: Math.max(0, total - done), total };
+      })
+      .filter((m) => m.missing > 0);
+  const reopened = log?.status === "in_progress" && log.duration_min != null;
+
   return (
     <div className="page">
       <button onClick={onExit} style={{ border: 0, background: "none", color: "var(--pri)", padding: 0, marginBottom: 14, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
         <ArrowLeft size={16} /> {backLabel}
       </button>
 
+      {reopened && !finishing && (
+        <div className="reopen-note">
+          ✏️ Estás corrigiendo una rutina que ya habías terminado. Completa o cambia lo que haga falta y vuelve a presionar <b>Terminar entrenamiento</b>.
+        </div>
+      )}
+
       {finishing ? (
         <div className="panel" style={{ maxWidth: 420 }}>
           <div className="hd"><h3>¿Cómo sentiste la sesión?</h3></div>
           <div className="bd">
+            <button className="link-btn" style={{ marginBottom: 12 }} onClick={() => setFinishing(false)}>← Volver a las series</button>
             <label className="field-label">Esfuerzo percibido (0 a 10)</label>
             <select className="input" style={{ marginBottom: 14 }} value={rpe} onChange={(e) => setRpe(e.target.value)}>
               <option value="">Sin indicar</option>
@@ -653,10 +722,39 @@ export function TrainSession({ sessionId, onExit, backLabel = "Volver a mi rutin
             );
           })}
           {exercises.length === 0 && <p className="note" style={{ marginBottom: 18 }}>Esta rutina todavía no tiene ejercicios cargados.</p>}
-          <button className="btn" style={{ width: "100%", justifyContent: "center" }} onClick={() => setFinishing(true)}>
+          <button
+            className="btn"
+            style={{ width: "100%", justifyContent: "center" }}
+            onClick={() => {
+              const m = missingSets();
+              if (m.length) setMissingAsk(m);
+              else setFinishing(true);
+            }}
+          >
             Terminar entrenamiento
           </button>
         </>
+      )}
+
+      {missingAsk && (
+        <Modal title="Te faltan series por marcar" onClose={() => setMissingAsk(null)}>
+          <p style={{ marginTop: 0 }}>
+            {missingAsk.reduce((t, m) => t + m.missing, 0) === 1 ? "Quedó 1 serie" : `Quedaron ${missingAsk.reduce((t, m) => t + m.missing, 0)} series`} sin marcar como hecha:
+          </p>
+          <ul className="missing-sets">
+            {missingAsk.map((m) => (
+              <li key={m.name}>
+                <b>{m.name}</b>
+                <span>{m.missing === m.total ? "sin registrar" : `falta${m.missing === 1 ? "" : "n"} ${m.missing} de ${m.total}`}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="note">Si las hiciste, márcalas para que tu progreso quede bien guardado. Si no las hiciste, puedes terminar igual.</p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 14 }}>
+            <button className="btn ghost" onClick={() => { setMissingAsk(null); setFinishing(true); }}>Terminar igual</button>
+            <button className="btn" onClick={() => setMissingAsk(null)}>Completarlas</button>
+          </div>
+        </Modal>
       )}
     </div>
   );

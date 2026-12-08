@@ -22,6 +22,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-08-fix-workouts",
+    date: "2026-12-08",
+    title: "Corregir o borrar una rutina ya realizada",
+    body: "Si tu alumno termina la sesión con series sin marcar, la app le avisa antes de guardar. Si igual le faltó algo, durante 24 h puede tocar «Corregir» y completarlo. Tú puedes corregirla siempre desde Entrenar con cliente, o borrar el registro entero si quedó mal: la rutina vuelve a quedar pendiente y los récords se recalculan.",
+    for: ["trainer"],
+    link: { label: "Ir a Entrenar con cliente", to: paths.trainerRunSession },
+  },
+  {
+    id: "2026-12-08-fix-workouts-client",
+    date: "2026-12-08",
+    title: "¿Te faltó cargar algo? Ahora puedes corregirlo",
+    body: "Si quedan series sin marcar, la app te avisa antes de terminar. Y si igual te olvidaste de algo, hasta 24 h después toca «✏️ Corregir» en esa rutina, complétala y vuelve a terminar.",
+    for: ["client"],
+    link: { label: "Ir a Mi rutina", to: paths.clientRoutine },
+  },
+  {
     id: "2026-11-22-last-load",
     date: "2026-11-22",
     title: "La carga de la última vez, a la vista",

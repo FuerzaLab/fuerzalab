@@ -5,7 +5,8 @@ import { useToast } from "../../../contexts/ToastContext";
 import { listClients, type ClientRow } from "../../../services/clients";
 import { listWeeks, type ProgramRow, type WeekRow } from "../../../services/programs";
 import { listSessions, computeWeekStatuses, WEEK_STATUS_COLOR, WEEK_STATUS_LABEL, type SessionRow, type WeekStatus } from "../../../services/sessions";
-import { getActiveProgramForClient, getSessionStatuses, markSessionSkipped, type WorkoutLogRow } from "../../../services/training";
+import { getActiveProgramForClient, getSessionStatuses, markSessionSkipped, reopenSessionWorkout, deleteSessionWorkoutRecord, type WorkoutLogRow } from "../../../services/training";
+import Modal from "../../../components/ui/Modal";
 import { TrainSession } from "../../client/Routine";
 import Loading from "../../../components/ui/Loading";
 import SearchSelect from "../../../components/ui/SearchSelect";
@@ -34,6 +35,9 @@ export default function RunSessionPage() {
   const [statuses, setStatuses] = useState<Record<string, WorkoutLogRow["status"]>>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Corregir o borrar una rutina ya realizada (part4x).
+  const [deleteAsk, setDeleteAsk] = useState<SessionRow | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     listClients().then(setClients).catch((e) => notify(e.message));
@@ -192,9 +196,39 @@ export default function RunSessionPage() {
                           Marcar como saltada
                         </button>
                       )}
-                      <button className="btn" onClick={() => setActiveSessionId(s.id)} disabled={status === "completed"}>
-                        {status === "completed" ? "Completada" : status === "in_progress" ? "Continuar" : "Entrenar"}
-                      </button>
+                      {status === "completed" || status === "skipped" ? (
+                        <>
+                          <button
+                            className="btn ghost"
+                            style={{ fontSize: 12.5 }}
+                            title="Borra las series, el esfuerzo y los comentarios: la rutina vuelve a quedar pendiente."
+                            onClick={() => setDeleteAsk(s)}
+                          >
+                            🗑 Borrar registro
+                          </button>
+                          <button
+                            className="btn"
+                            disabled={busy}
+                            title="Vuelve a abrir la rutina para completar o corregir series."
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await reopenSessionWorkout(s.id);
+                                setActiveSessionId(s.id);
+                              } catch (e: any) {
+                                notify(e.message);
+                              }
+                              setBusy(false);
+                            }}
+                          >
+                            ✏️ Corregir
+                          </button>
+                        </>
+                      ) : (
+                        <button className="btn" onClick={() => setActiveSessionId(s.id)}>
+                          {status === "in_progress" ? "Continuar" : "Entrenar"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -203,6 +237,37 @@ export default function RunSessionPage() {
             {sessions.length === 0 && <p className="note">Esta semana todavía no tiene rutinas armadas.</p>}
           </div>
         </>
+      )}
+
+      {deleteAsk && (
+        <Modal title="Borrar el registro de esta rutina" onClose={() => setDeleteAsk(null)}>
+          <p style={{ marginTop: 0 }}>
+            Se borra todo lo que se cargó en <b>"{deleteAsk.name}"</b>: series, cargas, esfuerzo y comentarios. La rutina vuelve
+            a quedar <b>pendiente</b>, como si no se hubiera hecho, y los récords y gráficos se recalculan.
+          </p>
+          <p className="note">Si solo hay que arreglar algún dato, usa mejor <b>✏️ Corregir</b>. Esto no se puede deshacer.</p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+            <button className="btn ghost" onClick={() => setDeleteAsk(null)}>Cancelar</button>
+            <button
+              className="btn danger"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await deleteSessionWorkoutRecord(deleteAsk.id);
+                  notify(`Se borró el registro de "${deleteAsk.name}". Quedó pendiente otra vez.`);
+                  setDeleteAsk(null);
+                  await loadSessions(weekId);
+                } catch (e: any) {
+                  notify(e.message);
+                }
+                setBusy(false);
+              }}
+            >
+              {busy ? "Borrando…" : "Borrar registro"}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );
