@@ -468,3 +468,8 @@ Nuevo modelo (Términos, punto 8): **FuerzaLab es gratis para entrenadores y est
 - **Corregir (entrenador)**: en Entrenar con cliente, las rutinas completadas o saltadas tienen «✏️ Corregir» (sin límite de tiempo; también asistentes con permiso de escritura en registros).
 - **Borrar registro (entrenador)**: «🗑 Borrar registro» (`delete_workout_record`) borra series, esfuerzo y comentarios; la rutina queda **pendiente** otra vez (y vuelve a poder editarse en el Constructor). Récords, gráficos y métricas se recalculan solos. No se puede deshacer.
 
+## Aviso al alumno dado de baja (part4y_migration.sql)
+- Al dar de baja a un alumno (`clients.status = 'archived'`) el corte es inmediato: `my_client_id()` deja de devolver su ficha y las reglas de seguridad le impiden leer o cargar datos. Antes veía la app vacía y errores al guardar.
+- Ahora `RequireRole` envuelve las pantallas del alumno con `ClientArchivedGate` (`pages/shared/ClientArchived.tsx`), que consulta `my_client_access()` (estado de su ficha, nombre y teléfono del entrenador —o el de contacto del estudio—). Si está dado de baja ve «Tu cuenta fue dada de baja», con WhatsApp al entrenador (agrega 591 a números de 8 dígitos), «Ya me reactivó, volver a intentar» y «Cerrar sesión». Se vuelve a revisar cada vez que la app pasa a primer plano. Sin la migración, deja pasar como antes.
+- «Pausado» sigue siendo solo una etiqueta (el alumno entra y carga datos); la ayuda ya lo dice así.
+

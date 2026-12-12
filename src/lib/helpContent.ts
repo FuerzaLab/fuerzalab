@@ -133,7 +133,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       { label: "Invitar cliente", desc: "Crea al alumno y te da un enlace para mandarle por WhatsApp." },
       { label: "Cargar varios", desc: "Pega una lista o sube un Excel (nombre, WhatsApp, correo) y crea a todos de una vez." },
       { label: "WhatsApp (en cada alumno)", desc: "Le escribes directo." },
-      { label: "Pausar / Dar de baja / Reactivar", desc: "Pausado o dado de baja no entra a la app ni se cobra; su historial se conserva." },
+      { label: "Pausar / Dar de baja / Reactivar", desc: "Dado de baja: desde ese momento no puede cargar nada y, al abrir la app, ve un aviso con tu WhatsApp para pedirte que lo reactives. Pausado: es una etiqueta para ti (sigue entrando). En los dos casos su historial se conserva." },
       { label: "Eliminar (en su ficha)", desc: "Borra todo, para siempre: programas y rutinas, evaluaciones, fotos, comprobantes, pagos, mensajes, citas y su cuenta de acceso. Úsalo cuando el alumno o su tutor piden que se borren sus datos; si solo deja de entrenar, mejor «Dar de baja»." },
       { label: "Etiqueta «App pausada: su plan FuerzaLab venció»", desc: "El alumno no pagó su plan de FuerzaLab: no ve la app hasta que pague, pero tú sigues viendo y cargando todo lo suyo." },
       { label: "Etiquetas «Plan por terminar» y «Terminó su plan»", desc: "Está en la última semana con rutinas, o ya las hizo todas: es momento de armarle lo que sigue (también te avisa en Novedades)." },

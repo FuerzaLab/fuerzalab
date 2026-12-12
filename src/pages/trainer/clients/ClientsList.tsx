@@ -303,7 +303,7 @@ export default function ClientsList() {
       {toArchive && (
         <ConfirmModal
           title="Dar de baja"
-          message={`¿Dar de baja a ${toArchive.full_name}? Su historial se conserva y no podrá entrar a la plataforma. Puedes reactivarlo cuando quieras.`}
+          message={`¿Dar de baja a ${toArchive.full_name}? Desde ese momento no puede cargar nada: al abrir la app verá un aviso de que su cuenta fue dada de baja, con tu WhatsApp para volver. Su historial se conserva. Puedes reactivarlo cuando quieras.`}
           confirmLabel="Dar de baja"
           danger
           onClose={() => setToArchive(null)}

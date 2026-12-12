@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-11-archived-notice",
+    date: "2026-12-11",
+    title: "Aviso claro al alumno que das de baja",
+    body: "Cuando das de baja a un alumno, ya no ve la app vacía: le aparece «Tu cuenta fue dada de baja», con un botón para escribirte por WhatsApp. Desde ese momento no puede cargar datos y su historial se conserva para cuando lo reactives.",
+    for: ["trainer"],
+    link: { label: "Ir a Clientes", to: paths.trainerClients },
+  },
+  {
     id: "2026-12-08-fix-workouts",
     date: "2026-12-08",
     title: "Corregir o borrar una rutina ya realizada",
