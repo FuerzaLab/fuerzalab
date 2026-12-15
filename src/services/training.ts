@@ -134,7 +134,7 @@ export async function getOrCreateWorkoutLog(sessionId: string): Promise<WorkoutL
 
 export interface LastPerformance {
   date: string;
-  bySet: Record<number, { reps: number; loadKg: number | null; unit: "kg" | "lb" }>;
+  bySet: Record<number, { reps: number; loadKg: number | null; unit: "kg" | "lb"; rir?: number | null; rpe?: number | null }>;
 }
 
 /**
@@ -157,12 +157,37 @@ export async function getLastPerformance(clientId: string, exerciseId: string, e
   if (!data?.length) return null;
 
   const mostRecentLogId = data[0].workout_log_id;
-  const bySet: Record<number, { reps: number; loadKg: number | null; unit: "kg" | "lb" }> = {};
+  const bySet: LastPerformance["bySet"] = {};
   for (const row of data) {
     if (row.workout_log_id !== mostRecentLogId) continue;
-    bySet[row.set_number] = { reps: row.reps, loadKg: row.load_kg, unit: (row as any).load_unit === "lb" ? "lb" : "kg" };
+    bySet[row.set_number] = { reps: row.reps, loadKg: row.load_kg, unit: (row as any).load_unit === "lb" ? "lb" : "kg", rir: (row as any).rir, rpe: (row as any).rpe };
   }
   return { date: data[0].performed_at, bySet };
+}
+
+/**
+ * Lo que hizo el alumno la última vez en cada ejercicio (todas las series de
+ * esa sesión), para calcular la sugerencia de carga en el Constructor.
+ */
+export async function lastPerformanceByExercise(clientId: string, exerciseIds: string[]): Promise<Record<string, LastPerformance>> {
+  const ids = [...new Set(exerciseIds)];
+  if (!clientId || !ids.length) return {};
+  const { data, error } = await supabase
+    .from("workout_set_logs")
+    .select("exercise_id, workout_log_id, set_number, reps, load_kg, load_unit, rir, rpe, performed_at")
+    .eq("client_id", clientId)
+    .in("exercise_id", ids)
+    .eq("completed", true)
+    .order("performed_at", { ascending: false })
+    .limit(1500);
+  if (error) return {};
+  const out: Record<string, LastPerformance & { log: string }> = {};
+  for (const r of (data ?? []) as any[]) {
+    const cur = out[r.exercise_id] ?? (out[r.exercise_id] = { date: r.performed_at, bySet: {}, log: r.workout_log_id });
+    if (cur.log !== r.workout_log_id) continue;
+    cur.bySet[r.set_number] = { reps: r.reps, loadKg: r.load_kg, unit: r.load_unit === "lb" ? "lb" : "kg", rir: r.rir, rpe: r.rpe };
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, { date: v.date, bySet: v.bySet }]));
 }
 
 /**

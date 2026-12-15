@@ -2,7 +2,7 @@ import { supabase } from "../lib/supabase";
 import { listClients, type ClientRow } from "./clients";
 import { wellnessScore } from "./wellness";
 
-export type SuggestionType = "no_logs" | "low_adherence" | "stagnation" | "wellness_risk" | "assessment_due" | "payment_overdue";
+export type SuggestionType = "no_logs" | "low_adherence" | "stagnation" | "fatigue" | "wellness_risk" | "assessment_due" | "payment_overdue";
 export type SuggestionSeverity = "info" | "review" | "urgent";
 
 export interface Suggestion {
@@ -18,6 +18,7 @@ export const TYPE_LABEL: Record<SuggestionType, string> = {
   no_logs: "Sin entrenamientos recientes",
   low_adherence: "Baja adherencia",
   stagnation: "Estancamiento de fuerza",
+  fatigue: "Fatiga acumulada",
   wellness_risk: "Bienestar bajo sostenido",
   assessment_due: "Evaluación vencida",
   payment_overdue: "Pago vencido",
@@ -43,12 +44,14 @@ export async function computeSuggestions(): Promise<Suggestion[]> {
   const nameFor = (id: string) => clients.find((c) => c.id === id)?.full_name ?? "Cliente";
 
   const [{ data: workoutLogs }, { data: wellnessLogs }, { data: overduePayments }, { data: assessments }, { data: strengthTests }] = await Promise.all([
-    supabase.from("workout_logs").select("client_id, status, created_at, completed_at").gte("created_at", since14),
+    supabase.from("workout_logs").select("client_id, status, created_at, completed_at, session_rpe").gte("created_at", since14),
     supabase.from("wellness_logs").select("client_id, log_date, sleep_quality, fatigue, energy, stress, soreness").gte("log_date", since14Date),
     supabase.from("payments").select("client_id, due_date, amount, currency").eq("status", "pending").lt("due_date", todayStr),
     supabase.from("assessments").select("id, client_id, assessed_at").order("assessed_at", { ascending: false }),
     supabase.from("strength_tests").select("client_id, exercise_id, assessment_id, estimated_1rm, exercises(name)"),
   ]);
+  // Estancamiento medido con los entrenamientos (part4z). Sin la migración, se omite.
+  const { data: stalled } = await supabase.rpc("training_stagnation");
 
   const out: Suggestion[] = [];
 
@@ -86,6 +89,38 @@ export async function computeSuggestions(): Promise<Suggestion[]> {
           detail: `Completó ${completed} de ${decided.length} entrenamientos programados en los últimos 14 días (${Math.round(rate * 100)}%).`,
         });
       }
+    }
+
+    // --- Fatiga acumulada: 3 de sus últimas 4 sesiones con esfuerzo 9 o 10 ---
+    const lastRpes = recentLogs
+      .filter((l: any) => l.status === "completed" && l.session_rpe != null)
+      .sort((a: any, b: any) => String(b.completed_at ?? "").localeCompare(String(a.completed_at ?? "")))
+      .slice(0, 4)
+      .map((l: any) => Number(l.session_rpe));
+    const hardOnes = lastRpes.filter((r) => r >= 9).length;
+    if (lastRpes.length >= 3 && hardOnes >= 3) {
+      out.push({
+        clientId: cid,
+        clientName: client.full_name,
+        type: "fatigue",
+        severity: hardOnes >= 4 ? "urgent" : "review",
+        title: TYPE_LABEL.fatigue,
+        detail: `${hardOnes} de sus últimas ${lastRpes.length} sesiones las sintió con esfuerzo 9–10. Considera una semana de descarga o bajar un poco el volumen.`,
+      });
+    }
+
+    // --- Estancamiento en los entrenamientos: ~3 semanas sin mejorar la fuerza estimada ---
+    const stuck = ((stalled as any[] | null) ?? []).filter((r) => r.client_id === cid);
+    if (stuck.length) {
+      const names = stuck.slice(0, 3).map((r) => r.exercise_name).join(", ");
+      out.push({
+        clientId: cid,
+        clientName: client.full_name,
+        type: "stagnation",
+        severity: stuck.length >= 3 ? "review" : "info",
+        title: TYPE_LABEL.stagnation,
+        detail: `${names}${stuck.length > 3 ? ` y ${stuck.length - 3} más` : ""}: 3 semanas sin mejorar su fuerza estimada. Prueba cambiar el rango de repeticiones, una variante del ejercicio o una semana de descarga.`,
+      });
     }
 
     // --- Bienestar bajo sostenido: 3 o más días con Wellness Score < 60 en los últimos 14 días ---

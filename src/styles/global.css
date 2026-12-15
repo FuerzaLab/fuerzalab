@@ -597,3 +597,13 @@ select.input:hover { border-color: var(--pri); }
 .missing-sets { list-style: none; padding: 0; margin: 10px 0 12px; display: grid; gap: 6px; }
 .missing-sets li { display: flex; justify-content: space-between; gap: 10px; background: var(--bg); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
 .missing-sets li span { color: var(--bad); white-space: nowrap; font-size: 13px; }
+
+/* Sugerencia de carga (lib/loadSuggestion) */
+.load-sugg { background: var(--pri-soft); border-radius: 9px; padding: 8px 11px; margin-bottom: 10px; font-size: 14px; }
+.load-sugg.up { background: var(--ok-soft); }
+.load-sugg.down { background: var(--warn-soft); }
+.load-sugg-trend { font-size: 12.5px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.load-sugg-why { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.sugg-chip { display: block; margin-top: 3px; border: 0; background: var(--ok-soft); color: var(--ink, #1a2230); border-radius: 6px; font-size: 11.5px; padding: 2px 6px; cursor: pointer; white-space: nowrap; }
+.sugg-chip.down { background: var(--warn-soft); }
+.sugg-chip.same { background: var(--pri-soft); }

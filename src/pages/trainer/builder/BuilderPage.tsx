@@ -57,7 +57,8 @@ import SearchSelect from "../../../components/ui/SearchSelect";
 import { loadInputValue, parseLoadToKg, type LoadUnit } from "../../../lib/units";
 import { getDefaultGymUnits, getEffectiveGymUnits, getEquipmentNames, makeUnitResolver } from "../../../services/units";
 import { supabase } from "../../../lib/supabase";
-import { lastLoadsByExercise } from "../../../services/training";
+import { lastPerformanceByExercise, type LastPerformance } from "../../../services/training";
+import { suggestLoad, trendLabel, type LoadSuggestion } from "../../../lib/loadSuggestion";
 import FixedRoutinesBuilder from "./FixedRoutinesBuilder";
 import { createFixedProgram } from "../../../services/fixedRoutines";
 import { paths } from "../../../routes/paths";
@@ -550,7 +551,8 @@ function SessionEditor({
   const [unitResolver, setUnitResolver] = useState<{ fn: (ex: WorkoutExerciseRow) => LoadUnit }>({ fn: () => "kg" });
   // Alumno de este programa y la carga de la última vez que hizo cada ejercicio.
   const [editorClientId, setEditorClientId] = useState<string | null>(null);
-  const [lastLoads, setLastLoads] = useState<Record<string, { kg: number; unit: "kg" | "lb"; date: string }>>({});
+  // Lo que hizo el alumno la última vez en cada ejercicio (para la carga sugerida).
+  const [lastPerfs, setLastPerfs] = useState<Record<string, LastPerformance>>({});
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -616,10 +618,10 @@ function SessionEditor({
   useEffect(() => {
     let alive = true;
     if (!editorClientId || !exerciseKey) {
-      setLastLoads({});
+      setLastPerfs({});
       return;
     }
-    lastLoadsByExercise(editorClientId, exerciseKey.split(",")).then((r) => alive && setLastLoads(r)).catch(() => {});
+    lastPerformanceByExercise(editorClientId, exerciseKey.split(",")).then((r) => alive && setLastPerfs(r)).catch(() => {});
     return () => {
       alive = false;
     };
@@ -1133,8 +1135,7 @@ function SessionEditor({
                               unit={unitResolver.fn(it)}
                               onChangeKg={(v) => patchItem(it.id, "load_value", v)}
                               onChangeUnit={(u) => patchItem(it.id, "load_unit", u)}
-                              lastKg={lastLoads[it.exercise_id]?.kg ?? null}
-                              lastDate={lastLoads[it.exercise_id]?.date ?? null}
+                              {...lastLoadHints(lastPerfs[it.exercise_id], it, unitResolver.fn(it))}
                             />
                           </td>
                           <td data-label="RIR" style={{ padding: "6px" }}><NumCell value={it.rir} onChange={(v) => patchItem(it.id, "rir", v)} /></td>
@@ -1585,6 +1586,21 @@ function AutoregulationModal({
  * guarda siempre en kg. El botón cambia la unidad de ese ejercicio en esta
  * rutina (el peso no cambia: 45,4 kg se muestra como 100 lb).
  */
+/** Carga de la última vez y carga sugerida para la próxima (lib/loadSuggestion). */
+function lastLoadHints(
+  perf: LastPerformance | undefined,
+  it: { reps_min: number | null; reps_max: number | null; rir: number | null },
+  unit: LoadUnit,
+): { lastKg: number | null; lastDate: string | null; sugg: LoadSuggestion | null } {
+  if (!perf) return { lastKg: null, lastDate: null, sugg: null };
+  const loads = Object.values(perf.bySet).map((s) => Number(s.loadKg)).filter((v) => v > 0);
+  return {
+    lastKg: loads.length ? Math.max(...loads) : null,
+    lastDate: perf.date,
+    sugg: suggestLoad(Object.values(perf.bySet), { repsMin: it.reps_min, repsMax: it.reps_max, rir: it.rir }, unit),
+  };
+}
+
 function LoadCell({
   kg,
   unit,
@@ -1592,6 +1608,7 @@ function LoadCell({
   onChangeUnit,
   lastKg,
   lastDate,
+  sugg,
 }: {
   kg: number | null;
   unit: LoadUnit;
@@ -1600,12 +1617,15 @@ function LoadCell({
   /** Carga de la última vez que el alumno hizo este ejercicio (se muestra si la carga está vacía). */
   lastKg?: number | null;
   lastDate?: string | null;
+  /** Carga sugerida para la próxima vez (si la carga queda vacía, el alumno arranca con esta). */
+  sugg?: LoadSuggestion | null;
 }) {
-  const lastText = lastKg != null ? loadInputValue(lastKg, unit) : "";
+  const lastText = sugg ? loadInputValue(sugg.kg, unit) : lastKg != null ? loadInputValue(lastKg, unit) : "";
   const [text, setText] = useState(loadInputValue(kg, unit));
   useEffect(() => setText(loadInputValue(kg, unit)), [kg, unit]);
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
       <input
         className="input"
         inputMode="decimal"
@@ -1613,9 +1633,11 @@ function LoadCell({
         value={text}
         placeholder={lastText}
         title={
-          lastKg != null && !text
-            ? `Última vez${lastDate ? ` (${new Date(lastDate).toLocaleDateString("es")})` : ""}: ${lastText} ${unit}. Tu alumno arranca con esa carga; escribe otra si quieres cambiarla.`
-            : undefined
+          !text && sugg
+            ? `Sugerida: ${lastText} ${unit} (${trendLabel(sugg, unit)}). ${sugg.reason} Si la dejas vacía, tu alumno arranca con esta carga; escribe otra si quieres cambiarla.`
+            : lastKg != null && !text
+              ? `Última vez${lastDate ? ` (${new Date(lastDate).toLocaleDateString("es")})` : ""}: ${lastText} ${unit}. Tu alumno arranca con esa carga; escribe otra si quieres cambiarla.`
+              : undefined
         }
         aria-label={`Carga en ${unit}`}
         onChange={(e) => setText(e.target.value)}
@@ -1624,6 +1646,17 @@ function LoadCell({
       <button type="button" className="unit-toggle" title="Cambiar entre kg y libras" onClick={() => onChangeUnit(unit === "kg" ? "lb" : "kg")}>
         {unit}
       </button>
+      </div>
+      {sugg && !text && (
+        <button
+          type="button"
+          className={`sugg-chip ${sugg.trend}`}
+          title={`${sugg.reason} Toca para fijarla en la rutina.`}
+          onClick={() => onChangeKg(sugg.kg)}
+        >
+          💡 {sugg.trend === "up" ? "↑" : sugg.trend === "down" ? "↓" : "="} {loadInputValue(sugg.kg, unit)} {unit}
+        </button>
+      )}
     </div>
   );
 }

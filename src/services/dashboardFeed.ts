@@ -30,7 +30,7 @@ export interface FeedItem {
   /** Qué se muestra en negrita en lugar del nombre del cliente (ej. el ejercicio, en los avisos de video). */
   who?: string;
   /** Solo en las sugerencias: qué regla la generó. */
-  suggestionType?: "no_logs" | "low_adherence" | "stagnation" | "wellness_risk" | "assessment_due" | "payment_overdue";
+  suggestionType?: "no_logs" | "low_adherence" | "stagnation" | "fatigue" | "wellness_risk" | "assessment_due" | "payment_overdue";
 }
 
 export const FEED_KIND_LABEL: Record<FeedKind, string> = {

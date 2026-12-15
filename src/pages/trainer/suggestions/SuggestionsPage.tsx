@@ -13,6 +13,7 @@ const TYPE_DESTINATION: Record<SuggestionType, string> = {
   no_logs: paths.trainerBuilder,
   low_adherence: paths.trainerReports,
   stagnation: paths.trainerReports,
+  fatigue: paths.trainerBuilder,
   wellness_risk: paths.trainerWellness,
   assessment_due: paths.trainerAssessments,
   payment_overdue: paths.trainerPayments,

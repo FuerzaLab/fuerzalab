@@ -22,6 +22,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-14-load-suggestion",
+    date: "2026-12-14",
+    title: "Carga sugerida y nuevas alertas",
+    body: "Cuando dejas la carga vacía, FuerzaLab calcula con qué carga debería arrancar tu alumno según la última vez (reps, carga y RIR) y lo que pide la rutina: lo ves como 💡 en el Constructor y él lo ve en su rutina, ya cargado. Además, en Sugerencias y en tu Inicio aparecen dos alertas nuevas: ejercicios que llevan 3 semanas sin mejorar y fatiga acumulada (esfuerzo 9–10 en varias sesiones seguidas).",
+    for: ["trainer"],
+    link: { label: "Ver sugerencias", to: paths.trainerSuggestions },
+  },
+  {
+    id: "2026-12-14-load-suggestion-client",
+    date: "2026-12-14",
+    title: "Tu carga sugerida para hoy",
+    body: "En cada ejercicio verás «💡 Hoy: …»: la carga con la que te conviene arrancar según cómo te fue la vez pasada. Ya viene cargada en tus series. Anota bien el RIR (cuántas repeticiones te quedaban) para que la sugerencia sea más precisa.",
+    for: ["client"],
+    link: { label: "Ir a Mi rutina", to: paths.clientRoutine },
+  },
+  {
     id: "2026-12-11-archived-notice",
     date: "2026-12-11",
     title: "Aviso claro al alumno que das de baja",

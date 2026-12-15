@@ -53,6 +53,7 @@ import { useSearchParams } from "react-router-dom";
 import { playRestEnd, playRestTick, unlockRestSound } from "../../lib/restSound";
 import RestSoundToggle from "../../components/RestSoundToggle";
 import ExportRoutineButton from "../../components/ExportRoutineButton";
+import { suggestLoad, roundLoad, trendLabel, type LoadSuggestion } from "../../lib/loadSuggestion";
 
 const STATUS_LABEL: Record<WorkoutLogRow["status"], string> = {
   pending: "Pendiente",
@@ -941,6 +942,7 @@ function SupersetTrainer({
         {exercises.map((ex) => (
           <div key={ex.id}>
             <LastPerformanceNote perf={lastPerf[ex.exercise_id] ?? null} />
+            <SuggestionNote sugg={suggestionFor(ex, lastPerf[ex.exercise_id], fixedMode, unitFor(ex))} unit={unitFor(ex)} />
             <VariationsNote items={variations[ex.exercise_id] ?? []} />
           </div>
         ))}
@@ -974,7 +976,7 @@ function SupersetTrainer({
                           }}
                           exUnit={unitFor(ex)}
                           defaultReps={ex.reps_max ?? ex.reps_min ?? 0}
-                          defaultLoad={prefillLoad(ex.load_value, lastPerf[ex.exercise_id], roundNumber, fixedMode)}
+                          defaultLoad={prefillLoad(ex.load_value, lastPerf[ex.exercise_id], roundNumber, fixedMode, suggestionFor(ex, lastPerf[ex.exercise_id], fixedMode, unitFor(ex)), unitFor(ex))}
                           defaultRir={ex.rir}
                           existing={existing}
                           onSave={(fields) => onSaveSet(ex, roundNumber, fields)}
@@ -1031,16 +1033,49 @@ function SupersetTrainer({
  * si la dejó vacía (o son rutinas fijas), la de la última vez que hizo ese
  * ejercicio, serie por serie.
  */
-function prefillLoad(prescribed: number | null, perf: LastPerformance | null | undefined, setNumber: number, fixedMode: boolean): number | null {
+function prefillLoad(
+  prescribed: number | null,
+  perf: LastPerformance | null | undefined,
+  setNumber: number,
+  fixedMode: boolean,
+  sugg?: LoadSuggestion | null,
+  unit: LoadUnit = "kg",
+): number | null {
   if (!perf || (!fixedMode && prescribed != null)) return prescribed;
-  const same = perf.bySet[setNumber]?.loadKg;
-  if (same != null) return same;
-  const sets = Object.keys(perf.bySet).map(Number).sort((a, b) => b - a);
-  for (const n of sets) {
-    const v = perf.bySet[n]?.loadKg;
-    if (v != null) return v;
+  let last: number | null = perf.bySet[setNumber]?.loadKg ?? null;
+  if (last == null) {
+    const sets = Object.keys(perf.bySet).map(Number).sort((a, b) => b - a);
+    for (const n of sets) {
+      const v = perf.bySet[n]?.loadKg;
+      if (v != null) {
+        last = v;
+        break;
+      }
+    }
   }
-  return prescribed;
+  if (last == null) return prescribed;
+  // Sugerencia de carga: se aplica a cada serie en la misma proporción (respeta pirámides).
+  if (sugg && sugg.trend !== "same") return roundLoad(last * sugg.factor, unit === "lb" ? "lb" : "kg");
+  return last;
+}
+
+/**
+ * Sugerencia de carga para hoy (lib/loadSuggestion): solo cuando el
+ * entrenador dejó la carga vacía (o en rutinas fijas) y hay una vez anterior.
+ */
+function suggestionFor(ex: WorkoutExerciseRow, perf: LastPerformance | null | undefined, fixedMode: boolean, unit: LoadUnit): LoadSuggestion | null {
+  if (!perf || (!fixedMode && ex.load_value != null) || isCardioExercise(ex)) return null;
+  return suggestLoad(Object.values(perf.bySet), { repsMin: ex.reps_min, repsMax: ex.reps_max, rir: ex.rir }, unit === "lb" ? "lb" : "kg");
+}
+
+function SuggestionNote({ sugg, unit }: { sugg: LoadSuggestion | null; unit: LoadUnit }) {
+  if (!sugg) return null;
+  return (
+    <div className={`load-sugg ${sugg.trend}`}>
+      <b>💡 Hoy: {formatLoad(sugg.kg, unit)}</b> <span className="load-sugg-trend">{trendLabel(sugg, unit === "lb" ? "lb" : "kg")}</span>
+      <div className="load-sugg-why">{sugg.reason} Ya está cargada en tus series: si hoy no te sientes bien, bájala.</div>
+    </div>
+  );
 }
 
 function MiniSetInputs({
@@ -1184,6 +1219,7 @@ function ExerciseTrainer({
 
   const sets = ex.sets ?? 3;
   const repsTarget = ex.reps_min && ex.reps_max ? `${ex.reps_min}–${ex.reps_max}` : ex.reps_min ?? ex.reps_max ?? "—";
+  const sugg = suggestionFor(ex, lastPerf, !!fixedMode, unit);
 
   return (
     <div className="panel" style={{ marginBottom: 10 }}>
@@ -1197,6 +1233,7 @@ function ExerciseTrainer({
       <div className="bd" style={{ paddingBottom: 0 }}>
         <ExerciseMedia mediaPath={ex.media_path} mediaType={ex.media_type} videoUrl={ex.exercise_video_url} exerciseId={ex.exercise_id} />
         <LastPerformanceNote perf={lastPerf} />
+        <SuggestionNote sugg={sugg} unit={unit} />
         <VariationsNote items={variations} />
       </div>
       <div style={{ overflowX: "auto" }}>
@@ -1219,7 +1256,7 @@ function ExerciseTrainer({
                   exUnit={unit}
                   setNumber={setNumber}
                   defaultReps={ex.reps_max ?? ex.reps_min ?? 0}
-                  defaultLoad={prefillLoad(ex.load_value, lastPerf, setNumber, fixedMode)}
+                  defaultLoad={prefillLoad(ex.load_value, lastPerf, setNumber, !!fixedMode, sugg, unit)}
                   defaultRir={ex.rir}
                   existing={existing}
                   onSave={(fields) => onSaveSet(ex, setNumber, fields)}

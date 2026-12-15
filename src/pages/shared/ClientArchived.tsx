@@ -68,7 +68,7 @@ export default function ClientArchivedGate({ children }: { children: ReactNode }
         {wa && (
           <a
             className="btn"
-            style={{ width: "100%", justifyContent: "center", marginTop: 14, textDecoration: "none" }}
+            style={{ width: "100%", justifyContent: "center", textAlign: "center", marginTop: 14, textDecoration: "none" }}
             href={`https://wa.me/${wa}?text=${encodeURIComponent("Hola, quiero volver a entrenar. ¿Me reactivas en FuerzaLab?")}`}
             target="_blank"
             rel="noreferrer"
