@@ -3,6 +3,7 @@ import { AuthProvider } from "./contexts/AuthContext";
 import { ToastProvider } from "./contexts/ToastContext";
 import AppRoutes from "./routes";
 import { supabaseConfigured } from "./lib/supabase";
+import OfflineBanner from "./components/OfflineBanner";
 
 export default function App() {
   if (!supabaseConfigured) {
@@ -25,6 +26,7 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
           <AppRoutes />
+          <OfflineBanner />
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

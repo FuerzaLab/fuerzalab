@@ -13,3 +13,9 @@
   for = "/sw.js"
   [headers.values]
     Cache-Control = "no-cache"
+
+# Lista de archivos para el modo sin conexión: siempre la última publicada.
+[[headers]]
+  for = "/precache-manifest.json"
+  [headers.values]
+    Cache-Control = "no-cache"

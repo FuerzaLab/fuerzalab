@@ -9,6 +9,37 @@ import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import type { Profile, StaffAccess, StaffModule, StaffLevel } from "../types/auth";
 import { hasLevel } from "../lib/staffModules";
+import { setOutboxUser, hasPending } from "../lib/offlineQueue";
+
+/**
+ * Sin conexión, Supabase no puede renovar una sesión vencida y responde
+ * "sin sesión": la app mandaría al alumno al login en pleno gimnasio. En ese
+ * caso se usa la sesión guardada en el celular (las consultas salen de la
+ * copia local y la sesión se renueva sola al volver la señal).
+ */
+function storedSession(): Session | null {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) ?? "";
+      if (!/^sb-.*-auth-token$/.test(k)) continue;
+      const v = JSON.parse(localStorage.getItem(k) || "null");
+      const sess = v?.currentSession ?? v;
+      if (sess?.user?.id && sess?.access_token) return sess as Session;
+    }
+  } catch {
+    /* nada */
+  }
+  return null;
+}
+
+/** Le avisa al service worker que borre la copia local de datos (al cerrar sesión). */
+function clearOfflineData() {
+  try {
+    navigator.serviceWorker?.controller?.postMessage({ type: "clear-data" });
+  } catch {
+    /* nada */
+  }
+}
 import { fetchMyOrgBilling, type OrgBilling } from "../services/orgBilling";
 
 import { LEGAL_VERSION } from "../lib/legalVersion";
@@ -102,10 +133,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let isMounted = true;
 
-    supabase.auth.getSession().then(async ({ data }) => {
+    supabase.auth.getSession().then(async ({ data, error }) => {
       if (!isMounted) return;
-      setSession(data.session);
-      if (data.session) await loadProfile(data.session.user.id);
+      let current = data.session;
+      if (!current && (error || !navigator.onLine)) current = storedSession();
+      setSession(current);
+      setOutboxUser(current?.user.id ?? null);
+      if (current) await loadProfile(current.user.id);
       setLoading(false);
       setInitialized(true);
     });
@@ -113,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: listener } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
       if (!isMounted) return;
       setSession(newSession);
+      setOutboxUser(newSession?.user.id ?? null);
       if (newSession) {
         await loadProfile(newSession.user.id);
       } else {
@@ -156,6 +191,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
+    // Si quedaron entrenamientos sin enviar, se guardan en el celular a nombre
+    // de este usuario y se envían la próxima vez que entre.
+    if (hasPending()) {
+      const ok = window.confirm(
+        "Tienes entrenamientos guardados en este celular que todavía no se enviaron (falta conexión). Si cierras sesión, se enviarán la próxima vez que entres con tu cuenta. ¿Cerrar sesión igual?",
+      );
+      if (!ok) return;
+    }
+    clearOfflineData();
     await supabase.auth.signOut();
   };
 

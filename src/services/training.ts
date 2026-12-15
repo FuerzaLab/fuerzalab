@@ -1,4 +1,25 @@
 import { supabase } from "../lib/supabase";
+import {
+  clientOfSession,
+  flushOutbox,
+  hasQueued,
+  isLocalLog,
+  isNetworkError,
+  isQueuedSet,
+  newId,
+  pendingFinishForLog,
+  pendingLogForSession,
+  pendingSessionStatuses,
+  pendingSetsForLog,
+  queueFinish,
+  queueLog,
+  queueSet,
+  rememberLogSession,
+  rememberSessionClient,
+  type QueuedSet,
+} from "../lib/offlineQueue";
+
+const offline = () => typeof navigator !== "undefined" && !navigator.onLine;
 import type { ProgramRow } from "./programs";
 
 export interface WorkoutLogRow {
@@ -110,26 +131,89 @@ export async function getTodayCompletedSessionName(clientId: string): Promise<st
     .limit(1)
     .maybeSingle();
   if (error) throw error;
+  // Sin conexión puede venir una copia de otro día: se vuelve a comprobar la fecha.
+  if (!data || new Date((data as any).completed_at) < todayStart) return null;
   return (data as any)?.sessions?.name ?? null;
+}
+
+/** Le suma a un registro lo que quedó pendiente de enviar (modo sin conexión). */
+function withPendingFinish(row: WorkoutLogRow): WorkoutLogRow {
+  const f = pendingFinishForLog(row.id);
+  if (!f) return row;
+  return { ...row, status: f.status, completed_at: f.completed_at, session_rpe: f.session_rpe, comments: f.comments, duration_min: f.duration_min } as WorkoutLogRow;
+}
+
+/** Empieza la rutina en el celular, sin conexión: se envía cuando vuelva la señal. */
+function startLocalLog(sessionId: string): WorkoutLogRow {
+  const data = { id: newId(), session_id: sessionId, started_at: new Date().toISOString(), client_id: clientOfSession(sessionId) };
+  queueLog(data);
+  return {
+    id: data.id,
+    session_id: sessionId,
+    client_id: data.client_id,
+    status: "in_progress",
+    started_at: data.started_at,
+    completed_at: null,
+    session_rpe: null,
+    sensations: null,
+    comments: null,
+    duration_min: null,
+  } as unknown as WorkoutLogRow;
 }
 
 /** Trae (o crea si no existe) el registro de ejecución de una sesión. Una sesión solo puede tener un registro. */
 export async function getOrCreateWorkoutLog(sessionId: string): Promise<WorkoutLogRow> {
-  const { data: existing, error: selErr } = await supabase
-    .from("workout_logs")
-    .select("id, session_id, client_id, status, started_at, completed_at, session_rpe, sensations, comments, duration_min")
-    .eq("session_id", sessionId)
-    .maybeSingle();
-  if (selErr) throw selErr;
-  if (existing) return existing as WorkoutLogRow;
+  // Ya se empezó sin conexión y todavía no se envió.
+  const local = pendingLogForSession(sessionId);
+  if (local) {
+    return withPendingFinish({
+      id: local.id,
+      session_id: sessionId,
+      client_id: local.client_id ?? clientOfSession(sessionId),
+      status: "in_progress",
+      started_at: local.started_at,
+      completed_at: null,
+      session_rpe: null,
+      sensations: null,
+      comments: null,
+      duration_min: null,
+    } as unknown as WorkoutLogRow);
+  }
 
-  const { data: created, error: insErr } = await supabase
-    .from("workout_logs")
-    .insert({ session_id: sessionId, status: "in_progress", started_at: new Date().toISOString() })
-    .select("id, session_id, client_id, status, started_at, completed_at, session_rpe, sensations, comments, duration_min")
-    .single();
-  if (insErr) throw insErr;
-  return created as WorkoutLogRow;
+  let existing: WorkoutLogRow | null = null;
+  try {
+    const { data, error: selErr } = await supabase
+      .from("workout_logs")
+      .select("id, session_id, client_id, status, started_at, completed_at, session_rpe, sensations, comments, duration_min")
+      .eq("session_id", sessionId)
+      .maybeSingle();
+    if (selErr) throw selErr;
+    existing = (data as WorkoutLogRow) ?? null;
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    return startLocalLog(sessionId);
+  }
+  if (existing) {
+    rememberLogSession(existing.id, sessionId);
+    rememberSessionClient(sessionId, existing.client_id);
+    return withPendingFinish(existing);
+  }
+
+  if (offline()) return startLocalLog(sessionId);
+  try {
+    const { data: created, error: insErr } = await supabase
+      .from("workout_logs")
+      .insert({ session_id: sessionId, status: "in_progress", started_at: new Date().toISOString() })
+      .select("id, session_id, client_id, status, started_at, completed_at, session_rpe, sensations, comments, duration_min")
+      .single();
+    if (insErr) throw insErr;
+    rememberLogSession(created.id, sessionId);
+    rememberSessionClient(sessionId, (created as any).client_id);
+    return created as WorkoutLogRow;
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    return startLocalLog(sessionId);
+  }
 }
 
 export interface LastPerformance {
@@ -150,19 +234,21 @@ export async function getLastPerformance(clientId: string, exerciseId: string, e
     .eq("client_id", clientId)
     .eq("exercise_id", exerciseId)
     .eq("completed", true)
-    .neq("workout_log_id", excludeWorkoutLogId)
     .order("performed_at", { ascending: false })
-    .limit(50);
+    .limit(80);
   if (error) throw error;
-  if (!data?.length) return null;
+  // La sesión de hoy se descarta aquí (y no en la consulta): así la misma
+  // consulta sirve sin conexión, aunque la rutina de hoy se haya empezado offline.
+  const rows = (data ?? []).filter((r: any) => r.workout_log_id !== excludeWorkoutLogId);
+  if (!rows.length) return null;
 
-  const mostRecentLogId = data[0].workout_log_id;
+  const mostRecentLogId = rows[0].workout_log_id;
   const bySet: LastPerformance["bySet"] = {};
-  for (const row of data) {
+  for (const row of rows as any[]) {
     if (row.workout_log_id !== mostRecentLogId) continue;
     bySet[row.set_number] = { reps: row.reps, loadKg: row.load_kg, unit: (row as any).load_unit === "lb" ? "lb" : "kg", rir: (row as any).rir, rpe: (row as any).rpe };
   }
-  return { date: data[0].performed_at, bySet };
+  return { date: rows[0].performed_at, bySet };
 }
 
 /**
@@ -222,13 +308,39 @@ export async function lastLoadsByExercise(
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, { kg: v.kg, unit: v.unit, date: v.date }]));
 }
 
+/** Una serie pendiente de enviar, con la forma de una fila guardada. */
+function queuedToRow(q: QueuedSet): SetLogRow {
+  return {
+    id: q.id,
+    workout_log_id: q.workout_log_id,
+    workout_exercise_id: q.workout_exercise_id,
+    exercise_id: q.exercise_id,
+    set_number: q.set_number,
+    reps: q.reps,
+    load_kg: q.load_kg,
+    rir: q.rir,
+    completed: q.completed,
+    comment: q.comment,
+    load_unit: q.load_unit,
+    performed_at: q.performed_at,
+  } as unknown as SetLogRow;
+}
+
 export async function listSetLogs(workoutLogId: string): Promise<SetLogRow[]> {
-  const { data, error } = await supabase
-    .from("workout_set_logs")
-    .select("*")
-    .eq("workout_log_id", workoutLogId);
-  if (error) throw error;
-  return (data ?? []) as SetLogRow[];
+  const pending = pendingSetsForLog(workoutLogId).map(queuedToRow);
+  if (isLocalLog(workoutLogId)) return pending;
+  let rows: SetLogRow[] = [];
+  try {
+    const { data, error } = await supabase.from("workout_set_logs").select("*").eq("workout_log_id", workoutLogId);
+    if (error) throw error;
+    rows = (data ?? []) as SetLogRow[];
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+  }
+  // Lo cargado sin conexión manda sobre lo que hay en el servidor (es más nuevo).
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const p of pending) byId.set(p.id, p);
+  return [...byId.values()];
 }
 
 /** Guarda (crea o actualiza) una serie puntual de un ejercicio. */
@@ -246,6 +358,37 @@ export async function upsertSetLog(params: {
   /** Unidad en que se cargó (la carga va igual en kg en loadKg). */
   loadUnit?: "kg" | "lb";
 }): Promise<SetLogRow> {
+  // Sin conexión (o con cambios anteriores todavía en cola, para respetar el orden): al celular.
+  const mustQueue =
+    offline() || isLocalLog(params.workoutLogId) || hasQueued() || (params.existingId != null && isQueuedSet(params.existingId));
+  if (!mustQueue) {
+    try {
+      return await upsertSetLogOnline(params);
+    } catch (e) {
+      if (!isNetworkError(e)) throw e;
+    }
+  }
+  const q: QueuedSet = {
+    id: params.existingId ?? newId(),
+    onServer: params.existingId != null && !isQueuedSet(params.existingId),
+    workout_log_id: params.workoutLogId,
+    workout_exercise_id: params.workoutExerciseId,
+    exercise_id: params.exerciseId,
+    set_number: params.setNumber,
+    reps: params.reps,
+    load_kg: params.loadKg,
+    rir: params.rir,
+    completed: params.completed,
+    comment: params.comment ?? null,
+    load_unit: params.loadUnit ?? null,
+    performed_at: new Date().toISOString(),
+  };
+  queueSet(q);
+  void flushOutbox();
+  return queuedToRow(q);
+}
+
+async function upsertSetLogOnline(params: Parameters<typeof upsertSetLog>[0]): Promise<SetLogRow> {
   try {
     return await upsertSetLogRaw(params, true);
   } catch (e: any) {
@@ -311,17 +454,26 @@ export async function completeWorkout(params: {
 }): Promise<void> {
   const now = new Date();
   const durationMin = params.previousDurationMin != null ? params.previousDurationMin : params.startedAt ? Math.max(1, Math.round((now.getTime() - new Date(params.startedAt).getTime()) / 60000)) : null;
-  const { error } = await supabase
-    .from("workout_logs")
-    .update({
-      status: "completed",
-      completed_at: now.toISOString(),
-      session_rpe: params.sessionRpe,
-      comments: params.comments || null,
-      duration_min: durationMin,
-    })
-    .eq("id", params.workoutLogId);
-  if (error) throw error;
+  const fields = {
+    status: "completed" as const,
+    completed_at: now.toISOString(),
+    session_rpe: params.sessionRpe,
+    comments: params.comments || null,
+    duration_min: durationMin,
+  };
+  const queueIt = () => {
+    queueFinish({ workout_log_id: params.workoutLogId, ...fields });
+    void flushOutbox();
+  };
+  // Sin conexión, o con series todavía en cola: el cierre va detrás de ellas.
+  if (offline() || isLocalLog(params.workoutLogId) || hasQueued()) return queueIt();
+  try {
+    const { error } = await supabase.from("workout_logs").update(fields).eq("id", params.workoutLogId);
+    if (error) throw error;
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    queueIt();
+  }
 }
 
 /**
@@ -381,9 +533,16 @@ export async function getSessionCompletedAt(sessionIds: string[]): Promise<Recor
 /** Estado (pendiente/en curso/completada) de cada sesión de una semana, para mostrar en la lista. */
 export async function getSessionStatuses(sessionIds: string[]): Promise<Record<string, WorkoutLogRow["status"]>> {
   if (!sessionIds.length) return {};
-  const { data, error } = await supabase.from("workout_logs").select("session_id, status").in("session_id", sessionIds);
-  if (error) throw error;
   const out: Record<string, WorkoutLogRow["status"]> = {};
-  for (const row of data ?? []) out[row.session_id] = row.status;
+  try {
+    const { data, error } = await supabase.from("workout_logs").select("session_id, status").in("session_id", sessionIds);
+    if (error) throw error;
+    for (const row of data ?? []) out[row.session_id] = row.status;
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+  }
+  // Lo que se hizo sin conexión y todavía no llegó al servidor.
+  const local = pendingSessionStatuses();
+  for (const id of sessionIds) if (local[id]) out[id] = local[id] as WorkoutLogRow["status"];
   return out;
 }

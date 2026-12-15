@@ -54,6 +54,7 @@ import { playRestEnd, playRestTick, unlockRestSound } from "../../lib/restSound"
 import RestSoundToggle from "../../components/RestSoundToggle";
 import ExportRoutineButton from "../../components/ExportRoutineButton";
 import { suggestLoad, roundLoad, trendLabel, type LoadSuggestion } from "../../lib/loadSuggestion";
+import { warmOfflineCache } from "../../services/offlineWarm";
 
 const STATUS_LABEL: Record<WorkoutLogRow["status"], string> = {
   pending: "Pendiente",
@@ -194,6 +195,24 @@ export default function ClientRoutine() {
     if (weekId) loadSessions(weekId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekId]);
+
+  // Modo sin conexión: con señal, deja lista la semana para poder entrenar sin ella.
+  const { profile: meProfile } = useAuth();
+  const sessionKey = sessions.map((s) => s.id).join(",");
+  useEffect(() => {
+    if (!clientId || !weekId || !sessionKey) return;
+    const t = window.setTimeout(() => {
+      warmOfflineCache({
+        clientId,
+        orgId: meProfile?.organization_id ?? null,
+        weekId,
+        sessionIds: sessionKey.split(","),
+        programId: program?.id ?? null,
+      }).catch(() => null);
+    }, 2500);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId, weekId, sessionKey]);
 
   if (pendingSessionId && clientId) {
     return (

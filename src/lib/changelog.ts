@@ -22,6 +22,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-15-offline",
+    date: "2026-12-15",
+    title: "Entrena aunque no tengas señal",
+    body: "Si en el gimnasio no hay internet, igual puedes abrir tu rutina, marcar series y terminar la sesión. Todo se guarda en el celular y se envía solo cuando vuelve la señal. Truco: abre FuerzaLab con internet antes de ir, así se guarda tu semana.",
+    for: ["client"],
+    link: { label: "Ir a Mi rutina", to: paths.clientRoutine },
+  },
+  {
+    id: "2026-12-15-offline-trainer",
+    date: "2026-12-15",
+    title: "Tus alumnos ya pueden entrenar sin señal",
+    body: "FuerzaLab ahora funciona sin conexión para entrenar: el alumno abre su rutina, marca series y termina la sesión aunque no haya internet, y todo se envía solo al volver la señal. Para que funcione, tiene que haber abierto la app con internet antes (se guarda su semana). Lo que cargó sin señal te aparece cuando se sincroniza.",
+    for: ["trainer"],
+  },
+  {
     id: "2026-12-14-load-suggestion",
     date: "2026-12-14",
     title: "Carga sugerida y nuevas alertas",
