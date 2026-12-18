@@ -37,6 +37,7 @@ import { cloneProgram } from "../../../services/sessions";
 import SearchSelect from "../../../components/ui/SearchSelect";
 import EmptyState from "../../../components/ui/EmptyState";
 import PlanHandoffPicker from "../../../components/PlanHandoffPicker";
+import MethodTheoryCard from "../../../components/MethodTheoryCard";
 import { applyHandoff, startQueuedNow, reopenPlan, closePlan, type Handoff } from "../../../services/programHandoff";
 import { getActiveProgramForClient } from "../../../services/training";
 
@@ -391,6 +392,7 @@ export default function ProgramsPage() {
               <Chip tone="pri">{METHOD_LABEL[program.method]}</Chip>
             </div>
             <div className="bd">
+              <MethodTheoryCard key={program.method} method={program.method} />
               <p className="note" style={{ marginBottom: 14 }}>
                 El método se eligió al crear este programa y no se puede cambiar después, porque las fases o bloques
                 dependen de él. Si necesitas otro método, crea un programa nuevo.
@@ -666,6 +668,7 @@ function NewProgramModal({
           <option key={k} value={k}>{l}</option>
         ))}
       </select>
+      <MethodTheoryCard key={method} method={method} />
       <p className="note" style={{ marginBottom: 18 }}>
         El método no se podrá cambiar después de crear el programa. La duración no se pide ahora — va a ser la suma de los bloques que armes después, dentro del programa.
       </p>

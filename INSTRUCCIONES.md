@@ -487,3 +487,6 @@ Nuevo modelo (Términos, punto 8): **FuerzaLab es gratis para entrenadores y est
 - **Aviso**: `components/OfflineBanner.tsx` (abajo): sin conexión / N cambios guardados / enviando / todo enviado / error.
 - **Qué no funciona sin señal**: rutinas que nunca se abrieron con internet, fotos y videos de ejercicios subidos a FuerzaLab (los de YouTube tampoco), mensajes, pagos, fotos de progreso, autoevaluaciones, bienestar, y las pantallas del entrenador para cargar cambios.
 
+
+## Teoría del método de periodización
+- `lib/periodizationTheory.ts` (texto de cada método: idea, concepto, curva ilustrativa de volumen/intensidad, cómo se organiza, para quién, cuidados, ejemplo y origen) y `components/MethodTheoryCard.tsx`. Se muestra en «Nuevo programa» (cambia al elegir otro método) y en el panel «Método de periodización» del programa. Para corregir o ampliar un texto, se edita solo `periodizationTheory.ts`.

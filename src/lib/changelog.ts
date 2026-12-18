@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-18-method-theory",
+    date: "2026-12-18",
+    title: "La teoría de cada método de periodización",
+    body: "Al elegir el método de un programa (y dentro del programa) ahora ves la idea del método y, con «Ver la teoría del método», el concepto, cómo se mueven volumen e intensidad (con un gráfico), para quién conviene, qué cuidar y un ejemplo concreto.",
+    for: ["trainer"],
+    link: { label: "Ir a Programas", to: paths.trainerPrograms },
+  },
+  {
     id: "2026-12-15-offline",
     date: "2026-12-15",
     title: "Entrena aunque no tengas señal",
